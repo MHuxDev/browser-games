@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Canvas: Hide What-If Note
 // @namespace    https://github.com/mhuxdev/browser-games
-// @version      1.0.0
-// @description  Hides the "NOT your official score" note and Revert button on Canvas grade pages. Visual only: nothing is sent to Canvas.
+// @version      1.1.0
+// @description  Hides the What-If "NOT your official score" note, "missing" labels and incomplete X marks on Canvas grade pages. Visual only: nothing is sent to Canvas.
 // @match        https://osu.instructure.com/courses/*/grades*
 // @grant        none
 // ==/UserScript==
@@ -13,36 +13,58 @@
   // ---------------------------------------------------------------------------
   // 1) The fast way: CSS
   //
-  // Canvas wraps the note and the "Revert to Actual Score" button in one box.
-  // It starts hidden, and when you type a What-If score Canvas flips it on by
-  // setting an inline style (style="display: block").
-  //
-  // A normal CSS rule loses to an inline style, but a rule marked !important
-  // wins. So this keeps the box hidden no matter what Canvas does to it.
+  // These are the class names Canvas uses for each piece. A normal CSS rule
+  // loses to an inline style (which Canvas sets when it shows the What-If box),
+  // but a rule marked !important wins, so these stay hidden no matter what.
   // ---------------------------------------------------------------------------
   const style = document.createElement('style');
   style.textContent = `
+    /* What-If note + "Revert to Actual Score" button in the sidebar */
     #student-grades-revert,
-    .revert_all_scores {
+    .revert_all_scores,
+
+    /* red "missing" pill in the Status column */
+    .submission-missing-pill,
+
+    /* X mark (incomplete) in the Score column */
+    .assignment_score .icon-x,
+    .assignment_score svg[name="IconX"] {
       display: none !important;
     }
   `;
   document.head.appendChild(style);
 
   // ---------------------------------------------------------------------------
-  // 2) The backup way: find it by its words
+  // 2) The backup way: find things by their text
   //
-  // If Canvas ever renames that id or class, the CSS above silently stops
-  // matching. The visible text is less likely to change, so we also hunt for
-  // the words themselves and hide whatever element holds them.
+  // If Canvas renames a class, the CSS above silently stops matching. The
+  // visible text is less likely to change, so we also hunt for the words.
   // ---------------------------------------------------------------------------
   const NOTE_TEXT = 'NOT your official score';
   const BUTTON_TEXT = 'Revert to Actual Score';
+  const MISSING_TEXT = 'missing';
+  const X_MARKS = ['×', '✕', '✗', '✖'];
 
   function hide(el) {
     // Never hide the whole page by accident.
     if (!el || el === document.body || el === document.documentElement) return;
     el.style.setProperty('display', 'none', 'important');
+  }
+
+  // The word "missing" sits inside a few nested boxes, and the red border is on
+  // an outer one. Hiding just the word would leave an empty red outline. So we
+  // climb up to the biggest box that still holds only that word, stopping
+  // before the table cell itself (hiding a <td> would shift the columns).
+  function outerWrapper(el) {
+    const text = el.textContent.trim();
+    while (
+      el.parentElement &&
+      el.parentElement.tagName !== 'TD' &&
+      el.parentElement.textContent.trim() === text
+    ) {
+      el = el.parentElement;
+    }
+    return el;
   }
 
   function hideByText() {
@@ -51,12 +73,21 @@
       if (el.textContent.includes(BUTTON_TEXT)) hide(el);
     });
 
-    // Walk every piece of text on the page. When one contains the NOTE line,
-    // hide the element it sits directly inside (the tightest wrapper).
+    // Walk every piece of text on the page.
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
-      if (walker.currentNode.nodeValue.includes(NOTE_TEXT)) {
-        hide(walker.currentNode.parentElement);
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      const value = node.nodeValue.trim();
+
+      if (node.nodeValue.includes(NOTE_TEXT)) {
+        hide(parent);
+      } else if (parent && parent.closest('td')) {
+        // Only touch text inside the grades table, so nothing else on the
+        // page that happens to say "missing" gets hidden.
+        if (value.toLowerCase() === MISSING_TEXT || X_MARKS.includes(value)) {
+          hide(outerWrapper(parent));
+        }
       }
     }
   }
@@ -64,10 +95,10 @@
   // ---------------------------------------------------------------------------
   // 3) Keep watching
   //
-  // What-If works by JavaScript editing the page after it loads, so a one-time
-  // check isn't enough. A MutationObserver calls us back every time the page's
-  // HTML changes. We batch those calls into one check per animation frame so
-  // typing a score doesn't trigger hundreds of scans.
+  // Canvas draws some of this (like the pills) with JavaScript after the page
+  // loads, and What-If edits the page live, so a one-time check isn't enough.
+  // A MutationObserver calls us back every time the page's HTML changes. We
+  // batch those calls into one check per animation frame.
   // ---------------------------------------------------------------------------
   let queued = false;
   const observer = new MutationObserver(() => {
