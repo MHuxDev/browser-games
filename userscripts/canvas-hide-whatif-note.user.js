@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Canvas: Hide What-If Note
 // @namespace    https://github.com/mhuxdev/browser-games
-// @version      1.1.0
-// @description  Hides the What-If "NOT your official score" note, "missing" labels and incomplete X marks on Canvas grade pages. Visual only: nothing is sent to Canvas.
+// @version      1.2.0
+// @description  Hides the What-If "NOT your official score" note, "missing" and "late" labels and incomplete X marks on Canvas grade pages. Visual only: nothing is sent to Canvas.
 // @match        https://osu.instructure.com/courses/*/grades*
 // @grant        none
 // ==/UserScript==
@@ -23,8 +23,9 @@
     #student-grades-revert,
     .revert_all_scores,
 
-    /* red "missing" pill in the Status column */
+    /* "missing" and "late" pills in the Status column */
     .submission-missing-pill,
+    .submission-late-pill,
 
     /* X mark (incomplete) in the Score column */
     .assignment_score .icon-x,
@@ -42,7 +43,7 @@
   // ---------------------------------------------------------------------------
   const NOTE_TEXT = 'NOT your official score';
   const BUTTON_TEXT = 'Revert to Actual Score';
-  const MISSING_TEXT = 'missing';
+  const PILL_WORDS = ['missing', 'late'];
   const X_MARKS = ['×', '✕', '✗', '✖'];
 
   function hide(el) {
@@ -51,8 +52,8 @@
     el.style.setProperty('display', 'none', 'important');
   }
 
-  // The word "missing" sits inside a few nested boxes, and the red border is on
-  // an outer one. Hiding just the word would leave an empty red outline. So we
+  // Pill words like "missing" sit inside a few nested boxes, and the colored
+  // border is on an outer one. Hiding just the word would leave an empty outline. So we
   // climb up to the biggest box that still holds only that word, stopping
   // before the table cell itself (hiding a <td> would shift the columns).
   function outerWrapper(el) {
@@ -84,8 +85,8 @@
         hide(parent);
       } else if (parent && parent.closest('td')) {
         // Only touch text inside the grades table, so nothing else on the
-        // page that happens to say "missing" gets hidden.
-        if (value.toLowerCase() === MISSING_TEXT || X_MARKS.includes(value)) {
+        // page that happens to say "missing" or "late" gets hidden.
+        if (PILL_WORDS.includes(value.toLowerCase()) || X_MARKS.includes(value)) {
           hide(outerWrapper(parent));
         }
       }
